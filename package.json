@@ -1,7 +1,12 @@
 {
   "name": "codex-quota-widget",
-  "version": "1.0.0",
-  "description": "Windows Codex quota floating widget",
+  "version": "1.0.3",
+  "description": "Windows floating widget for Codex quota and DeepSeek balance",
+  "homepage": "https://github.com/Lucy-xiang-a/codex.and.deepseek_quota_tools-v1.02",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Lucy-xiang-a/codex.and.deepseek_quota_tools-v1.02.git"
+  },
   "main": "dist/main.js",
   "type": "commonjs",
   "scripts": {
@@ -28,6 +33,10 @@
     ],
     "extraResources": [
       {
+        "from": "assets/codex.png",
+        "to": "icon-white.png"
+      },
+      {
         "from": "assets/tray.png",
         "to": "tray.png"
       },
@@ -43,7 +52,7 @@
     "win": {
       "target": ["portable"],
       "icon": "build/icon.ico",
-      "artifactName": "Codex-额度-${version}-win-x64.${ext}"
+      "artifactName": "Codex-Quota-${version}-win-x64.${ext}"
     }
   },
   "dependencies": {},

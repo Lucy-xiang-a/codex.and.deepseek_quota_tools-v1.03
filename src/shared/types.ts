@@ -1,5 +1,5 @@
 export type ConnectionState = 'connected' | 'refreshing' | 'stale' | 'unauthenticated' | 'cli_missing' | 'error';
-export type ViewMode = 'compact' | 'expanded' | 'settings';
+export type ViewMode = 'compact' | 'expanded' | 'settings' | 'docked'
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type PinMode = 'off' | 'always';
 export type QuotaSource = 'codex' | 'deepseek' | 'both';
@@ -44,6 +44,7 @@ export interface WidgetSettings {
   theme: ThemeMode;
   pinMode: PinMode;
   compactScale: number;
+  compactWidthFactor: number
   quotaSource: QuotaSource;
   deepseekApiKeySet: boolean;
 }
@@ -53,11 +54,13 @@ export interface WidgetApi {
   refresh(): Promise<QuotaSnapshot>;
   getSettings(): Promise<WidgetSettings>;
   updateSettings(patch: Partial<WidgetSettings>): Promise<WidgetSettings>;
-  setView(mode: ViewMode): Promise<void>;
+  setView(mode: Exclude<ViewMode, 'docked'>): Promise<void>
   minimize(): Promise<void>;
   hide(): Promise<void>;
   quit(): Promise<void>;
-  resizeCompact(width: number, persist?: boolean): Promise<{ width: number; height: number; scale: number }>;
+  dock(): Promise<void>
+  moveDocked(y: number): void
+  resizeCompact(width: number, persist?: boolean, mode?: 'scale' | 'horizontal'): Promise<{ width: number; height: number; scale: number; widthFactor: number }>
   getDeepSeekKeyStatus(): Promise<boolean>;
   setDeepSeekApiKey(key: string): Promise<boolean>;
   clearDeepSeekApiKey(): Promise<void>;

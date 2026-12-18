@@ -56,15 +56,33 @@ export function labelForDuration(minutes: number | null | undefined): string {
   return `${minutes}分钟`;
 }
 
-function toWindow(raw: RawWindow | null | undefined): QuotaWindow | null {
+function toWindow(raw: RawWindow | null | undefined, previous?: QuotaWindow | null): QuotaWindow | null {
   if (!raw) return null;
+  const duration = raw.windowDurationMins ?? previous?.windowDurationMins ?? null
+  const remaining = clampPercent(raw.usedPercent)
+  const used = typeof raw.usedPercent === 'number' && Number.isFinite(raw.usedPercent) ? raw.usedPercent : null
   return {
-    label: labelForDuration(raw.windowDurationMins),
-    remainingPercent: clampPercent(raw.usedPercent),
-    usedPercent: typeof raw.usedPercent === 'number' ? Math.max(0, Math.min(100, Math.round(raw.usedPercent))) : null,
-    windowDurationMins: raw.windowDurationMins ?? null,
-    resetsAt: raw.resetsAt ?? null,
+    label: labelForDuration(duration),
+    remainingPercent: remaining ?? previous?.remainingPercent ?? null,
+    usedPercent: used === null ? previous?.usedPercent ?? null : Math.max(0, Math.min(100, Math.round(used))),
+    windowDurationMins: duration,
+    resetsAt: raw.resetsAt ?? previous?.resetsAt ?? null,
   };
+}
+
+function codexBucket(response: RateLimitResponse): RawRateLimit | null {
+  const legacy = response.rateLimits
+  return response.rateLimitsByLimitId?.codex
+    ?? (legacy && (!legacy.limitId || legacy.limitId === 'codex') ? legacy : null)
+}
+
+export function orderQuotaWindows(first: QuotaWindow | null, second: QuotaWindow | null): Pick<QuotaSnapshot, 'primary' | 'secondary'> {
+  if (!first) return { primary: second, secondary: null }
+  if (first.windowDurationMins != null && second?.windowDurationMins != null) {
+    if (first.windowDurationMins === second.windowDurationMins) return { primary: first, secondary: null }
+    if (first.windowDurationMins > second.windowDurationMins) return { primary: second, secondary: first }
+  }
+  return { primary: first, secondary: second }
 }
 
 export function mapRateLimitResponse(
@@ -72,15 +90,12 @@ export function mapRateLimitResponse(
   response: RateLimitResponse,
   previous?: QuotaSnapshot,
 ): QuotaSnapshot {
-  const bucket = response.rateLimitsByLimitId?.codex ?? response.rateLimits ?? null;
-  const primary = toWindow(bucket?.primary);
-  const secondary = toWindow(bucket?.secondary);
+  const bucket = codexBucket(response)
   const available = response.rateLimitResetCredits?.availableCount;
   return {
     accountEmail: account.account?.email ?? previous?.accountEmail ?? null,
     planType: account.account?.planType ?? previous?.planType ?? null,
-    primary,
-    secondary,
+    ...orderQuotaWindows(toWindow(bucket?.primary), toWindow(bucket?.secondary)),
     availableResets: typeof available === 'number' ? available : previous?.availableResets ?? null,
     updatedAt: Date.now(),
     source: 'app-server',
@@ -90,14 +105,23 @@ export function mapRateLimitResponse(
 }
 
 export function mergeRateLimitUpdate(previous: QuotaSnapshot, update: RateLimitResponse): QuotaSnapshot {
-  const bucket = update.rateLimitsByLimitId?.codex ?? update.rateLimits ?? null;
-  if (!bucket) return previous;
-  const nextPrimary = bucket.primary === undefined ? previous.primary : toWindow(bucket.primary);
-  const nextSecondary = bucket.secondary === undefined ? previous.secondary : toWindow(bucket.secondary);
+  const bucket = codexBucket(update)
+  const prior = [previous.primary, previous.secondary]
+  // A null window does not clear a rolling update. Without a duration, wait for the full read.
+  const incoming = [bucket?.primary, bucket?.secondary].filter(
+    (raw): raw is RawWindow => raw?.windowDurationMins != null,
+  )
+  if (incoming.length === 0) return previous
+  const windows = incoming.length === 2 ? [null, null] as (QuotaWindow | null)[] : [...prior]
+  for (const [index, raw] of incoming.entries()) {
+    const match = prior.findIndex(window => window?.windowDurationMins === raw.windowDurationMins)
+    const open = windows.indexOf(null)
+    const target = incoming.length === 2 ? index : match >= 0 ? match : open >= 0 ? open : index
+    windows[target] = toWindow(raw, match >= 0 ? prior[match] : null)
+  }
   return {
     ...previous,
-    primary: nextPrimary,
-    secondary: nextSecondary,
+    ...orderQuotaWindows(windows[0], windows[1]),
     availableResets: typeof update.rateLimitResetCredits?.availableCount === 'number'
       ? update.rateLimitResetCredits.availableCount
       : previous.availableResets,

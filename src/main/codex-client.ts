@@ -6,7 +6,14 @@ import { extname, join } from 'node:path';
 import { mapRateLimitResponse, mergeRateLimitUpdate, staleSnapshot, type AccountResponse, type RateLimitResponse } from './data';
 import type { QuotaSnapshot } from '../shared/types';
 
+const { name, version } = require('../../package.json') as { name: string; version: string }
+
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: NodeJS.Timeout };
+
+function isAuthFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /\b401\b|token_expired|invalid_grant|refresh_token_(?:expired|reused|invalid|revoked)|(?:token|session).{0,30}(?:expired|revoked)/i.test(message)
+}
 
 export class CodexClient extends EventEmitter {
   private proc: ChildProcessWithoutNullStreams | null = null;
@@ -16,6 +23,7 @@ export class CodexClient extends EventEmitter {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private reconnectAttempt = 0;
   private starting: Promise<void> | null = null;
+  private refreshing: Promise<QuotaSnapshot> | null = null
   private stopped = false;
   private snapshot: QuotaSnapshot;
   private readonly initialSnapshot: QuotaSnapshot | null;
@@ -42,11 +50,15 @@ export class CodexClient extends EventEmitter {
     this.pollTimer = this.proc ? setInterval(() => void this.refresh(), next) : null;
   }
 
-  async refresh(): Promise<QuotaSnapshot> {
+  refresh(): Promise<QuotaSnapshot> {
+    return this.refreshing ??= this.readSnapshot().finally(() => { this.refreshing = null })
+  }
+
+  private async readSnapshot(): Promise<QuotaSnapshot> {
     try {
       await this.ensureStarted();
       this.setSnapshot({ ...this.snapshot, state: 'refreshing', error: undefined });
-      const account = await this.request<AccountResponse>('account/read', { refreshToken: false });
+      let account = await this.request<AccountResponse>('account/read', { refreshToken: false });
       if (!account.account || account.account.type !== 'chatgpt') {
         const state = account.requiresOpenaiAuth ? 'unauthenticated' : 'error';
         const message = account.requiresOpenaiAuth ? '请先登录 Codex' : '当前账号不支持 ChatGPT 额度读取';
@@ -54,18 +66,33 @@ export class CodexClient extends EventEmitter {
         this.setSnapshot(next);
         return next;
       }
-      const limits = await this.request<RateLimitResponse>('account/rateLimits/read', { excludeResetCreditDetails: false });
+      let limits: RateLimitResponse
+      try {
+        limits = await this.readLimits()
+      } catch (error) {
+        if (!isAuthFailure(error)) throw error
+        account = await this.request<AccountResponse>('account/read', { refreshToken: true })
+        if (account.account?.type !== 'chatgpt') throw error
+        limits = await this.readLimits()
+      }
       const next = mapRateLimitResponse(account, limits, this.snapshot);
       this.reconnectAttempt = 0;
       this.setSnapshot(next);
       return next;
     } catch (error) {
       const err = error instanceof Error ? error.message : String(error);
-      const next = staleSnapshot(this.snapshot, this.proc ? 'stale' : 'cli_missing', err);
+      const authFailed = isAuthFailure(error)
+      const next = authFailed
+        ? staleSnapshot(this.snapshot, 'unauthenticated', 'Codex 登录已过期，请重新登录')
+        : staleSnapshot(this.snapshot, this.proc ? 'stale' : 'cli_missing', err);
       this.setSnapshot(next);
-      this.scheduleReconnect();
+      if (!authFailed) this.scheduleReconnect();
       return next;
     }
+  }
+
+  private readLimits(): Promise<RateLimitResponse> {
+    return this.request('account/rateLimits/read', { excludeResetCreditDetails: false })
   }
 
   stop(): void {
@@ -108,7 +135,7 @@ export class CodexClient extends EventEmitter {
           this.scheduleReconnect();
         }
       });
-      this.request('initialize', { clientInfo: { name: 'codex-quota-widget', version: '1.0.0' }, capabilities: { experimentalApi: true } })
+      this.request('initialize', { clientInfo: { name, version }, capabilities: { experimentalApi: true } })
         .then(() => { this.send({ method: 'initialized' }); this.pollTimer ??= setInterval(() => void this.refresh(), this.intervalMs); resolve(); })
         .catch(reject)
         .finally(() => { this.starting = null; });
@@ -130,7 +157,8 @@ export class CodexClient extends EventEmitter {
       return;
     }
     if (message.method === 'account/rateLimits/updated' && message.params?.rateLimits) {
-      this.setSnapshot(mergeRateLimitUpdate(this.snapshot, { rateLimits: message.params.rateLimits }));
+      const next = mergeRateLimitUpdate(this.snapshot, message.params)
+      if (next !== this.snapshot) this.setSnapshot(next)
     }
   }
 

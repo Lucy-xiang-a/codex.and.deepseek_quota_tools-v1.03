@@ -9,34 +9,54 @@
   <body>
     <main id="app" class="widget-shell">
       <section id="compact-view" class="compact-view drag-region" aria-label="Codex 额度概览">
-        <div id="compact-codex" class="compact-provider compact-codex">
-          <span class="compact-provider-label">Codex 额度</span>
-          <div class="compact-rings-row">
-            <div class="compact-ring-item">
-              <div class="quota-ring" aria-label="5小时额度">
-                <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="ring-track" cx="22" cy="22" r="18"></circle><circle id="compact-primary-ring" class="ring-value" cx="22" cy="22" r="18"></circle></svg>
-                <strong id="compact-primary-value">--</strong>
+        <div class="compact-providers">
+          <div id="compact-codex" class="compact-provider compact-codex">
+            <span class="compact-provider-label">Codex 额度</span>
+            <div class="compact-rings-row">
+              <div id="compact-primary-window" class="compact-ring-item">
+                <div class="quota-ring" aria-label="5小时额度">
+                  <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="ring-track" cx="22" cy="22" r="18"></circle><circle id="compact-primary-ring" class="ring-value" cx="22" cy="22" r="18"></circle></svg>
+                  <strong id="compact-primary-value">--</strong>
+                </div>
+                <span id="compact-primary-label">5小时</span>
               </div>
-              <span id="compact-primary-label">5小时</span>
-            </div>
-            <div class="compact-ring-item">
-              <div class="quota-ring" aria-label="1周额度">
-                <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="ring-track" cx="22" cy="22" r="18"></circle><circle id="compact-secondary-ring" class="ring-value" cx="22" cy="22" r="18"></circle></svg>
-                <strong id="compact-secondary-value">--</strong>
+              <div id="compact-secondary-window" class="compact-ring-item">
+                <div class="quota-ring" aria-label="1周额度">
+                  <svg viewBox="0 0 44 44" aria-hidden="true"><circle class="ring-track" cx="22" cy="22" r="18"></circle><circle id="compact-secondary-ring" class="ring-value" cx="22" cy="22" r="18"></circle></svg>
+                  <strong id="compact-secondary-value">--</strong>
+                </div>
+                <span id="compact-secondary-label">1周</span>
               </div>
-              <span id="compact-secondary-label">1周</span>
             </div>
           </div>
+          <span id="compact-provider-separator" class="compact-provider-separator hidden" aria-hidden="true"></span>
+          <div id="compact-deepseek" class="compact-provider compact-deepseek hidden">
+            <span class="compact-provider-label">DeepSeek</span>
+            <strong id="compact-deepseek-balance">¥ --</strong>
+          </div>
         </div>
-        <span id="compact-provider-separator" class="compact-provider-separator hidden" aria-hidden="true"></span>
-        <div id="compact-deepseek" class="compact-provider compact-deepseek hidden">
-          <span class="compact-provider-label">DeepSeek</span>
-          <strong id="compact-deepseek-balance">¥ --</strong>
+        <div class="compact-actions no-drag">
+          <span id="compact-status" class="status-dot" title="连接状态"></span>
+          <button id="dock-button" class="icon-button" type="button" title="收回圆球" aria-label="收回圆球"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="16" r="3.5"/><path d="m19 5-7 7m0-5v5h5"/></svg></button>
+          <button id="compact-settings-button" class="icon-button" title="偏好设置" aria-label="偏好设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 3-.6 2.3-2 .9-2.1-.7-2 3.4 1.6 1.7v2.8l-1.6 1.7 2 3.4 2.1-.7 2 .9L9 21h4l.6-2.3 2-.9 2.1.7 2-3.4-1.6-1.7v-2.8l1.6-1.7-2-3.4-2.1.7-2-.9L13 3Z"/><circle cx="11" cy="12" r="3"/></svg></button>
+          <button id="expand-button" class="icon-button" title="展开详情" aria-label="展开详情"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></button>
         </div>
-        <span id="compact-status" class="status-dot" title="连接状态"></span>
-        <button id="expand-button" class="icon-button no-drag" title="展开详情" aria-label="展开详情">↗</button>
-        <span id="compact-resize-handle" class="compact-resize-handle no-drag" aria-hidden="true"></span>
+        <span id="compact-width-handle" class="compact-width-handle no-drag" title="左右拖动调整宽度" aria-hidden="true"></span>
+        <span id="compact-resize-handle" class="compact-resize-handle no-drag" title="拖动等比缩放" aria-hidden="true"></span>
       </section>
+
+      <button id="docked-view" class="docked-view hidden" type="button" aria-label="Codex 5 小时额度 · 展开迷你条">
+        <span id="docked-codex" class="docked-readout" aria-hidden="true">
+          <svg class="docked-ring" viewBox="0 0 44 44"><circle class="ring-track" cx="22" cy="22" r="18"></circle><circle id="docked-ring" class="ring-value" cx="22" cy="22" r="18"></circle></svg>
+          <strong id="docked-percent">--</strong>
+          <span class="docked-caption"><span id="docked-label" class="docked-label">5小时</span><span class="docked-cache">旧值</span></span>
+        </span>
+        <span id="docked-deepseek" class="docked-readout hidden" aria-hidden="true">
+          <strong id="docked-amount">¥ --</strong>
+          <span class="docked-caption"><span class="docked-label">DeepSeek</span><span class="docked-cache">旧值</span></span>
+        </span>
+        <svg class="docked-arrow" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9l6-6M5 3h4v4"/></svg>
+      </button>
 
       <section id="expanded-view" class="panel-view hidden" aria-label="Codex 额度详情">
         <header class="window-header drag-region">
@@ -50,9 +70,10 @@
         </header>
         <div class="quota-content">
           <div id="expanded-codex-content">
-            <article class="quota-card"><div class="quota-row"><strong id="primary-label">5小时</strong><strong id="primary-percent" class="quota-percent">--%</strong></div><div class="progress-track"><div id="primary-progress" class="progress-fill"></div></div><p id="primary-reset" class="muted">等待数据</p></article>
-            <div class="divider"></div>
-            <article class="quota-card"><div class="quota-row"><strong id="secondary-label">1周</strong><strong id="secondary-percent" class="quota-percent">--%</strong></div><div class="progress-track secondary"><div id="secondary-progress" class="progress-fill"></div></div><p id="secondary-reset" class="muted">等待数据</p><p id="reset-count" class="muted">—</p></article>
+            <article id="primary-window" class="quota-card"><div class="quota-row"><strong id="primary-label">5小时</strong><strong id="primary-percent" class="quota-percent">--</strong></div><div class="progress-track"><div id="primary-progress" class="progress-fill"></div></div><p id="primary-reset" class="muted">等待数据</p></article>
+            <div id="quota-divider" class="divider"></div>
+            <article id="secondary-window" class="quota-card"><div class="quota-row"><strong id="secondary-label">1周</strong><strong id="secondary-percent" class="quota-percent">--</strong></div><div class="progress-track secondary"><div id="secondary-progress" class="progress-fill"></div></div><p id="secondary-reset" class="muted">等待数据</p></article>
+            <p id="reset-count" class="muted quota-reset-count">—</p>
           </div>
           <article id="expanded-deepseek-card" class="deepseek-card hidden"><div class="quota-row"><strong>DeepSeek 余额</strong><strong id="deepseek-balance" class="quota-percent">¥ --</strong></div><p id="deepseek-status" class="muted">等待数据</p></article>
         </div>

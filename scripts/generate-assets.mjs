@@ -1,16 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
+import { fileURLToPath } from 'node:url'
 
-const root = new URL('..', import.meta.url).pathname.replace(/^\/(?:[A-Za-z]:)/, (match) => match.slice(1)).replaceAll('/', '\\')
-
-const glyphs = {
-  C: ['01110', '10001', '10000', '10000', '10000', '10001', '01110'],
-  O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
-  D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
-  E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
-  X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
-}
+const root = fileURLToPath(new URL('..', import.meta.url))
+const strokes = [[78, 88, 118, 128], [118, 128, 78, 168], [142, 168, 180, 168]]
 
 function crc32(buffer) {
   let crc = 0xffffffff
@@ -38,40 +32,38 @@ function roundedRect(x, y, width, height, radius, px, py) {
   return (px - cx) ** 2 + (py - cy) ** 2 <= radius ** 2
 }
 
-function makePng(size, compact = false) {
+function distanceToStroke(x, y, [ax, ay, bx, by]) {
+  const dx = bx - ax
+  const dy = by - ay
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+  return Math.hypot(x - ax - t * dx, y - ay - t * dy)
+}
+
+function makePng(size) {
   const pixels = Buffer.alloc(size * size * 4)
-  const scale = size / 256
-  const margin = Math.max(1, Math.round(size * 0.025))
-  const radius = Math.round(size * 0.18)
-  const glyph = compact ? 'C' : 'CODEX'
-  const cell = compact ? Math.max(1, Math.floor(size / 11)) : Math.max(1, Math.floor(size / 38))
-  const glyphWidth = glyph.length * 5 * cell + (glyph.length - 1) * cell
-  const glyphHeight = 7 * cell
-  const startX = Math.round((size - glyphWidth) / 2)
-  const startY = Math.round((size - glyphHeight) / 2)
+  const samples = 4
+  const strokeRadius = size <= 32 ? 10 : 8
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
       const offset = (y * size + x) * 4
-      const inside = roundedRect(margin, margin, size - margin * 2, size - margin * 2, radius, x, y)
-      if (!inside) {
-        pixels[offset + 3] = 0
-        continue
+      let coverage = 0
+      let brightness = 0
+      for (let sy = 0; sy < samples; sy += 1) {
+        for (let sx = 0; sx < samples; sx += 1) {
+          const px = (x + (sx + 0.5) / samples) * 256 / size
+          const py = (y + (sy + 0.5) / samples) * 256 / size
+          if (!roundedRect(8, 8, 240, 240, 55, px, py)) continue
+          coverage += 1
+          const ink = strokes.some((stroke) => distanceToStroke(px, py, stroke) <= strokeRadius)
+          const interior = roundedRect(10, 10, 236, 236, 53, px, py)
+          brightness += ink ? 24 : interior ? 255 : 217
+        }
       }
-      pixels[offset] = 18
-      pixels[offset + 1] = 25
-      pixels[offset + 2] = 43
-      pixels[offset + 3] = 255
-      const gx = x - startX
-      const gy = y - startY
-      const charIndex = Math.floor(gx / (6 * cell))
-      const localX = gx % (6 * cell)
-      const col = Math.floor(localX / cell)
-      const row = Math.floor(gy / cell)
-      if (charIndex >= 0 && charIndex < glyph.length && col >= 0 && col < 5 && row >= 0 && row < 7 && glyphs[glyph[charIndex]][row][col] === '1') {
-        pixels[offset] = 248
-        pixels[offset + 1] = 250
-        pixels[offset + 2] = 252
-      }
+      const value = coverage ? Math.round(brightness / coverage) : 0
+      pixels[offset] = value
+      pixels[offset + 1] = value
+      pixels[offset + 2] = value
+      pixels[offset + 3] = Math.round(coverage * 255 / (samples * samples))
     }
   }
   const header = Buffer.alloc(13)
@@ -119,10 +111,11 @@ function makeIco(images) {
 
 await mkdir(join(root, 'assets'), { recursive: true })
 await mkdir(join(root, 'build'), { recursive: true })
-const tray16 = makePng(16, true)
-const tray32 = makePng(32, true)
+const tray16 = makePng(16)
+const tray32 = makePng(32)
 await writeFile(join(root, 'assets', 'tray.png'), tray16)
 await writeFile(join(root, 'assets', 'tray@2x.png'), tray32)
-await writeFile(join(root, 'assets', 'codex.png'), makePng(256))
+await writeFile(join(root, 'assets', 'codex.png'), makePng(512))
+await writeFile(join(root, 'assets', 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect x="9" y="9" width="238" height="238" rx="54" fill="white" stroke="#d9d9d9" stroke-width="2"/><path d="M78 88 118 128 78 168M142 168H180" fill="none" stroke="#181818" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/></svg>')
 const sizes = [16, 24, 32, 48, 64, 128, 256]
 await writeFile(join(root, 'build', 'icon.ico'), makeIco(sizes.map((size) => [size, makePng(size)])))

@@ -4,5 +4,10 @@ release/
 release-final/
 .pnpm-store/
 .vite/
+output/
 *.log
 *.zip
+state.json
+.env
+.env.*
+!.env.example

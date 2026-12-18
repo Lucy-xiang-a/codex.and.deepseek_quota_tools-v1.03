@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { QuotaSnapshot, QuotaSource, ThemeMode, WidgetSettings } from '../shared/types';
+import { orderQuotaWindows } from './data'
 
 const defaults: WidgetSettings = {
   launchAtStartup: false,
@@ -9,6 +10,7 @@ const defaults: WidgetSettings = {
   theme: 'system',
   pinMode: 'off',
   compactScale: 1,
+  compactWidthFactor: 1,
   quotaSource: 'codex',
   deepseekApiKeySet: false,
 };
@@ -18,6 +20,7 @@ export class LocalState {
   private settings: WidgetSettings = structuredClone(defaults);
   private snapshot: QuotaSnapshot | null = null;
   private deepSeekApiKey: string | null = null;
+  private saveQueue: Promise<void> = Promise.resolve();
 
   constructor(userDataPath: string) {
     this.filePath = join(userDataPath, 'state.json');
@@ -39,6 +42,7 @@ export class LocalState {
         theme: saved.theme === 'light' || saved.theme === 'dark' || saved.theme === 'system' ? saved.theme : defaults.theme,
         pinMode: saved.pinMode === 'always' ? 'always' : 'off',
         compactScale: typeof saved.compactScale === 'number' ? clampScale(saved.compactScale) : defaults.compactScale,
+        compactWidthFactor: typeof saved.compactWidthFactor === 'number' ? clampWidthFactor(saved.compactWidthFactor) : 1,
         quotaSource: saved.quotaSource === 'deepseek' || saved.quotaSource === 'both' ? saved.quotaSource : defaults.quotaSource,
         deepseekApiKeySet: Boolean(deepseekApiKey),
       };
@@ -71,6 +75,7 @@ export class LocalState {
       theme: nextTheme,
       pinMode: patch.pinMode === 'always' ? 'always' : patch.pinMode === 'off' ? 'off' : this.settings.pinMode,
       compactScale: typeof patch.compactScale === 'number' ? clampScale(patch.compactScale) : this.settings.compactScale,
+      compactWidthFactor: typeof patch.compactWidthFactor === 'number' ? clampWidthFactor(patch.compactWidthFactor) : this.settings.compactWidthFactor,
       quotaSource: nextSource,
       deepseekApiKeySet: Boolean(this.deepSeekApiKey),
     };
@@ -96,9 +101,15 @@ export class LocalState {
     await this.save();
   }
 
-  private async save(): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, JSON.stringify({ settings: this.settings, deepseekApiKey: this.deepSeekApiKey, snapshot: this.snapshot }, null, 2), 'utf8');
+  private save(): Promise<void> {
+    // Snapshot updates can arrive close together (Codex and DeepSeek poll on
+    // independent streams). Serialize writes so an older async write cannot
+    // finish after a newer one and restore stale quota data on the next run.
+    this.saveQueue = this.saveQueue.catch(() => undefined).then(async () => {
+      await mkdir(dirname(this.filePath), { recursive: true });
+      await writeFile(this.filePath, JSON.stringify({ settings: this.settings, deepseekApiKey: this.deepSeekApiKey, snapshot: this.snapshot }, null, 2), 'utf8');
+    });
+    return this.saveQueue;
   }
 }
 
@@ -109,12 +120,22 @@ export const COMPACT_MAX_SCALE = 1.75;
 
 export function clampScale(value: number): number {
   if (!Number.isFinite(value)) return defaults.compactScale;
-  return Math.max(COMPACT_MIN_SCALE, Math.min(COMPACT_MAX_SCALE, Math.round(value * 100) / 100));
+  return Math.max(COMPACT_MIN_SCALE, Math.min(COMPACT_MAX_SCALE, value))
+}
+
+export function clampWidthFactor(value: number, source?: QuotaSource): number {
+  if (!Number.isFinite(value)) return 1
+  return Math.max(source === 'deepseek' ? 0.85 : 0.72, Math.min(1.5, value))
 }
 
 function normalizeSnapshot(snapshot: QuotaSnapshot): QuotaSnapshot {
+  const lastState = snapshot.state === 'connected' || snapshot.state === 'refreshing' ? 'stale' : snapshot.state
+  const balance = snapshot.deepseek ?? null
   return {
     ...snapshot,
-    deepseek: snapshot.deepseek ?? null,
+    ...orderQuotaWindows(snapshot.primary ?? null, snapshot.secondary ?? null),
+    source: snapshot.updatedAt != null ? 'cache' : snapshot.source,
+    state: lastState,
+    deepseek: balance?.state === 'connected' ? { ...balance, state: 'error', error: '正在等待余额更新' } : balance,
   };
 }
